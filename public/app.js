@@ -1,6 +1,9 @@
 const form = document.getElementById("convert-form");
 const presetSelect = document.getElementById("preset");
 const presetDesc = document.getElementById("preset-desc");
+const presetPreviewWrap = document.getElementById("preset-preview-wrap");
+const presetPreviewBtn = document.getElementById("preset-preview-btn");
+const presetPreviewAudio = document.getElementById("preset-preview-audio");
 const pitchInput = document.getElementById("pitch");
 const pitchValue = document.getElementById("pitch-value");
 const fileHint = document.getElementById("file-hint");
@@ -63,6 +66,32 @@ function updatePitchLabel() {
 function updatePresetDesc() {
   const preset = presets.find((p) => p.id === presetSelect.value);
   presetDesc.textContent = preset ? preset.description : "";
+
+  presetPreviewAudio.pause();
+  presetPreviewAudio.currentTime = 0;
+  presetPreviewBtn.textContent = "Play sample";
+
+  if (preset?.previewUrl) {
+    presetPreviewWrap.hidden = false;
+    presetPreviewAudio.src = preset.previewUrl;
+  } else {
+    presetPreviewWrap.hidden = true;
+    presetPreviewAudio.removeAttribute("src");
+    presetPreviewAudio.load();
+  }
+}
+
+function togglePresetPreview() {
+  if (presetPreviewAudio.paused) {
+    presetPreviewAudio.play().catch(() => {
+      presetPreviewBtn.textContent = "Play sample";
+    });
+    presetPreviewBtn.textContent = "Stop sample";
+  } else {
+    presetPreviewAudio.pause();
+    presetPreviewAudio.currentTime = 0;
+    presetPreviewBtn.textContent = "Play sample";
+  }
 }
 
 function readVideoDuration(file) {
@@ -169,6 +198,10 @@ videoInput.addEventListener("change", async () => {
 });
 
 presetSelect.addEventListener("change", updatePresetDesc);
+presetPreviewBtn.addEventListener("click", togglePresetPreview);
+presetPreviewAudio.addEventListener("ended", () => {
+  presetPreviewBtn.textContent = "Play sample";
+});
 pitchInput.addEventListener("input", updatePitchLabel);
 
 form.addEventListener("submit", async (e) => {

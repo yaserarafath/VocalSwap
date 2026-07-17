@@ -35,6 +35,12 @@
             <span class="label">Voice preset</span>
             <select id="preset" name="presetId" required></select>
             <span class="hint" id="preset-desc"></span>
+            <div id="preset-preview-wrap" class="preset-preview" hidden>
+              <button type="button" id="preset-preview-btn" class="btn btn-secondary">
+                Play sample
+              </button>
+              <audio id="preset-preview-audio" preload="none"></audio>
+            </div>
           </label>
 
           <label class="field">

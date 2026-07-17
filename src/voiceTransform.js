@@ -1,6 +1,11 @@
 /**
  * Curated DSP voice presets tuned for natural human speech.
  *
+ * Sample presets (Jalsa, Ivy, Anish, Aganya) are pitched and tone-shaped from
+ * measured F0 + spectral balance of the reference MP3s. This is still DSP —
+ * not AI cloning — so output matches character (pitch/warmth/brightness), not
+ * an exact speaker identity.
+ *
  * Large pitch shifts (especially upward) make voices squeaky because
  * asetrate moves pitch AND formants together. Presets stay in a mild
  * semitone range and apply broad bass/treble shaping afterward.
@@ -14,6 +19,14 @@ const SAMPLE_RATE = 44100;
 /**
  * @typedef {{ f: number, width: number, g: number }} EqBand
  * @typedef {{
+ *   bassGain?: number,
+ *   bassFreq?: number,
+ *   trebleGain?: number,
+ *   trebleFreq?: number,
+ *   presenceGain?: number,
+ *   presenceFreq?: number,
+ * }} ToneShape
+ * @typedef {{
  *   id: string,
  *   label: string,
  *   description: string,
@@ -22,11 +35,101 @@ const SAMPLE_RATE = 44100;
  *   highpass: number,
  *   lowpass: number | null,
  *   compress?: boolean,
+ *   previewUrl?: string,
+ *   tone?: ToneShape,
  * }} VoicePreset
  */
 
-/** @type {Record<string, VoicePreset>} */
+/**
+ * Sample-matched presets (measured approx. F0 / spectrum from reference MP3s):
+ * - Anish  ~130 Hz, bass-heavy   → deeper male
+ * - Jalsa  ~229 Hz, warm lows    → higher warm voice
+ * - Ivy    ~239 Hz, mid-forward  → clear soft female
+ * - Aganya ~242 Hz, balanced     → bright clear female
+ *
+ * @type {Record<string, VoicePreset>}
+ */
 const PRESETS = {
+  jalsa: {
+    id: "jalsa",
+    label: "Jalsa",
+    description:
+      "Tuned to the Jalsa sample (~229 Hz, warm lows) — higher warm voice with chest body",
+    semitones: 2.1,
+    eq: [],
+    highpass: 85,
+    lowpass: 7800,
+    compress: true,
+    previewUrl: "/presets/jalsa.mp3",
+    tone: {
+      bassGain: 1.4,
+      bassFreq: 170,
+      presenceGain: 0.4,
+      presenceFreq: 1400,
+      trebleGain: -1.6,
+      trebleFreq: 4800,
+    },
+  },
+  ivy: {
+    id: "ivy",
+    label: "Ivy",
+    description:
+      "Tuned to the Ivy sample (~239 Hz, mid-forward) — soft clear female with light lows",
+    semitones: 2.7,
+    eq: [],
+    highpass: 100,
+    lowpass: 7400,
+    compress: true,
+    previewUrl: "/presets/ivy.mp3",
+    tone: {
+      bassGain: -1.2,
+      bassFreq: 160,
+      presenceGain: 1.3,
+      presenceFreq: 1600,
+      trebleGain: -2.0,
+      trebleFreq: 5200,
+    },
+  },
+  anish: {
+    id: "anish",
+    label: "Anish",
+    description:
+      "Tuned to the Anish sample (~130 Hz, bass-heavy) — deeper warm male chest tone",
+    semitones: -2.8,
+    eq: [],
+    highpass: 70,
+    lowpass: 7600,
+    compress: true,
+    previewUrl: "/presets/anish.mp3",
+    tone: {
+      bassGain: 1.6,
+      bassFreq: 140,
+      presenceGain: -0.3,
+      presenceFreq: 1800,
+      trebleGain: -1.8,
+      trebleFreq: 4200,
+    },
+  },
+  aganya: {
+    id: "aganya",
+    label: "Aganya",
+    description:
+      "Tuned to the Aganya sample (~242 Hz, balanced) — clear female with gentle brightness",
+    semitones: 2.9,
+    eq: [],
+    highpass: 95,
+    lowpass: 7200,
+    compress: true,
+    previewUrl: "/presets/aganya.mp3",
+    tone: {
+      bassGain: 0.6,
+      bassFreq: 180,
+      presenceGain: 0.9,
+      presenceFreq: 1500,
+      trebleGain: -2.4,
+      trebleFreq: 5000,
+    },
+  },
   natural_male: {
     id: "natural_male",
     label: "Natural Male",
@@ -149,10 +252,11 @@ const PITCH_FINE_MIN = -1.5;
 const PITCH_FINE_MAX = 1.5;
 
 function listPresets() {
-  return Object.values(PRESETS).map(({ id, label, description }) => ({
+  return Object.values(PRESETS).map(({ id, label, description, previewUrl }) => ({
     id,
     label,
     description,
+    ...(previewUrl ? { previewUrl } : {}),
   }));
 }
 
@@ -193,6 +297,34 @@ function broadToneFilters(semitones) {
   }
 
   return [];
+}
+
+/**
+ * Sample-matched tone shaping (wide shelves only — avoids narrow EQ whistle).
+ * @param {ToneShape | undefined} tone
+ * @returns {string[]}
+ */
+function presetToneFilters(tone) {
+  if (!tone) return [];
+
+  /** @type {string[]} */
+  const parts = [];
+  if (typeof tone.bassGain === "number" && tone.bassGain !== 0) {
+    parts.push(`bass=g=${tone.bassGain.toFixed(2)}:f=${tone.bassFreq ?? 160}`);
+  }
+  if (typeof tone.presenceGain === "number" && tone.presenceGain !== 0) {
+    // Wide Hz bandwidth — safer than narrow octave EQ in ffmpeg-static
+    const f = tone.presenceFreq ?? 1500;
+    parts.push(
+      `equalizer=f=${f}:width_type=h:width=1100:g=${tone.presenceGain.toFixed(2)}`
+    );
+  }
+  if (typeof tone.trebleGain === "number" && tone.trebleGain !== 0) {
+    parts.push(
+      `treble=g=${tone.trebleGain.toFixed(2)}:f=${tone.trebleFreq ?? 4500}`
+    );
+  }
+  return parts;
 }
 
 /**
@@ -257,10 +389,14 @@ function buildFilterChain({ presetId, pitchFine = 0 }) {
     parts.push(`lowpass=f=${preset.lowpass}:poles=2`);
   }
 
-  // Narrow `equalizer` filters produced a persistent center-frequency tone
-  // in ffmpeg-static. Broad shelves shape the voice without that artifact.
-  parts.push(...broadToneFilters(semitones));
-  parts.push("treble=g=-0.8:f=6500");
+  // Formant compensation from pitch shift, then sample-matched tone (if any).
+  // Narrow equalizer bands caused a whistle in ffmpeg-static — only wide shelves.
+  if (preset.tone) {
+    parts.push(...presetToneFilters(preset.tone));
+  } else {
+    parts.push(...broadToneFilters(semitones));
+  }
+  parts.push("treble=g=-0.6:f=6500");
 
   if (preset.compress) {
     // makeup min is 1 in FFmpeg — do not raise above unity
