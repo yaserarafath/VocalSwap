@@ -1,0 +1,292 @@
+/**
+ * Curated DSP voice presets tuned for natural human speech.
+ *
+ * Large pitch shifts (especially upward) make voices squeaky because
+ * asetrate moves pitch AND formants together. Presets stay in a mild
+ * semitone range and apply broad bass/treble shaping afterward.
+ *
+ * Noise control: light FFT denoise before pitch, soft gate after,
+ * gentle dynamics (no loudnorm makeup that lifts the hiss floor).
+ */
+
+const SAMPLE_RATE = 44100;
+
+/**
+ * @typedef {{ f: number, width: number, g: number }} EqBand
+ * @typedef {{
+ *   id: string,
+ *   label: string,
+ *   description: string,
+ *   semitones: number,
+ *   eq: EqBand[],
+ *   highpass: number,
+ *   lowpass: number | null,
+ *   compress?: boolean,
+ * }} VoicePreset
+ */
+
+/** @type {Record<string, VoicePreset>} */
+const PRESETS = {
+  natural_male: {
+    id: "natural_male",
+    label: "Natural Male",
+    description:
+      "Most natural anonymization — subtle shift, still clearly a different speaker",
+    semitones: -1.2,
+    eq: [
+      { f: 140, width: 1.0, g: 0.8 },
+      { f: 400, width: 1.2, g: 0.5 },
+      { f: 1800, width: 1.2, g: 0.3 },
+      { f: 4200, width: 1.5, g: -1.2 },
+    ],
+    highpass: 80,
+    lowpass: 8500,
+    compress: true,
+  },
+  warm_male: {
+    id: "warm_male",
+    label: "Warm Male",
+    description: "Slightly deeper, warmer chest tone — smooth and conversational",
+    semitones: -2.0,
+    eq: [
+      { f: 130, width: 1.1, g: 1.2 },
+      { f: 320, width: 1.0, g: 0.9 },
+      { f: 1200, width: 1.2, g: 0.2 },
+      { f: 2800, width: 1.3, g: -1.0 },
+      { f: 5000, width: 1.5, g: -1.8 },
+    ],
+    highpass: 75,
+    lowpass: 8200,
+    compress: true,
+  },
+  deeper_male: {
+    id: "deeper_male",
+    label: "Deeper Male",
+    description: "Lower male voice without a rumbling or monster effect",
+    semitones: -2.6,
+    eq: [
+      { f: 110, width: 1.0, g: 1.4 },
+      { f: 280, width: 1.0, g: 1.0 },
+      { f: 900, width: 1.2, g: 0.3 },
+      { f: 2500, width: 1.2, g: -0.8 },
+      { f: 4500, width: 1.5, g: -2.2 },
+    ],
+    highpass: 70,
+    lowpass: 7800,
+    compress: true,
+  },
+  light_male: {
+    id: "light_male",
+    label: "Light Male",
+    description: "Mildly lighter male voice — younger feel, not pitched-up",
+    semitones: 1.1,
+    eq: [
+      { f: 160, width: 1.0, g: -0.6 },
+      { f: 500, width: 1.2, g: 0.4 },
+      { f: 1600, width: 1.1, g: 0.5 },
+      { f: 3500, width: 1.4, g: -1.5 },
+      { f: 6000, width: 1.5, g: -2.5 },
+    ],
+    highpass: 85,
+    lowpass: 8200,
+    compress: true,
+  },
+  soft_female: {
+    id: "soft_female",
+    label: "Soft Female",
+    description:
+      "Gentle female character — moderate lift with formant restore (not squeaky)",
+    semitones: 2.4,
+    eq: [
+      { f: 180, width: 1.0, g: -1.0 },
+      { f: 450, width: 1.1, g: 0.8 },
+      { f: 1100, width: 1.1, g: 0.6 },
+      { f: 2400, width: 1.2, g: 0.2 },
+      { f: 4500, width: 1.5, g: -2.8 },
+      { f: 7000, width: 1.5, g: -3.5 },
+    ],
+    highpass: 90,
+    lowpass: 7500,
+    compress: true,
+  },
+  clear_female: {
+    id: "clear_female",
+    label: "Clear Female",
+    description: "Clearer female presence — intelligible and calm, not bright/harsh",
+    semitones: 2.9,
+    eq: [
+      { f: 170, width: 1.0, g: -1.2 },
+      { f: 550, width: 1.1, g: 0.6 },
+      { f: 1400, width: 1.1, g: 0.8 },
+      { f: 2600, width: 1.2, g: 0.3 },
+      { f: 4800, width: 1.5, g: -3.0 },
+      { f: 7200, width: 1.5, g: -3.8 },
+    ],
+    highpass: 95,
+    lowpass: 7200,
+    compress: true,
+  },
+  calm_neutral: {
+    id: "calm_neutral",
+    label: "Calm Neutral",
+    description:
+      "Barely pitched — mostly tone shaping for a quieter, less identifiable voice",
+    semitones: -0.6,
+    eq: [
+      { f: 150, width: 1.0, g: 0.5 },
+      { f: 700, width: 1.2, g: 0.3 },
+      { f: 2200, width: 1.2, g: -0.8 },
+      { f: 5000, width: 1.5, g: -1.5 },
+    ],
+    highpass: 85,
+    lowpass: 8500,
+    compress: true,
+  },
+};
+
+/** Fine-tune kept narrow so users cannot push presets into chipmunk range. */
+const PITCH_FINE_MIN = -1.5;
+const PITCH_FINE_MAX = 1.5;
+
+function listPresets() {
+  return Object.values(PRESETS).map(({ id, label, description }) => ({
+    id,
+    label,
+    description,
+  }));
+}
+
+function getPreset(presetId) {
+  const preset = PRESETS[presetId];
+  if (!preset) {
+    const known = Object.keys(PRESETS).join(", ");
+    throw new Error(`Unknown preset "${presetId}". Choose one of: ${known}`);
+  }
+  return preset;
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Extra EQ that counters formant stretch from asetrate pitch shifting.
+ * Gains kept modest to avoid lifting hiss.
+ * @param {number} semitones
+ * @returns {string[]}
+ */
+function broadToneFilters(semitones) {
+  if (semitones > 0.4) {
+    const strength = Math.min(1, semitones / 3);
+    return [
+      `bass=g=${(0.8 * strength).toFixed(2)}:f=180`,
+      `treble=g=${(-2.2 * strength).toFixed(2)}:f=4200`,
+    ];
+  }
+
+  if (semitones < -0.4) {
+    const strength = Math.min(1, Math.abs(semitones) / 3);
+    return [
+      `bass=g=${(-0.7 * strength).toFixed(2)}:f=160`,
+      `treble=g=${(0.5 * strength).toFixed(2)}:f=3500`,
+    ];
+  }
+
+  return [];
+}
+
+/**
+ * @param {number} tempo
+ * @returns {string[]}
+ */
+function buildAtempoChain(tempo) {
+  const filters = [];
+  let remaining = tempo;
+
+  while (remaining > 2.0) {
+    filters.push("atempo=2.0");
+    remaining /= 2.0;
+  }
+  while (remaining < 0.5) {
+    filters.push("atempo=0.5");
+    remaining /= 0.5;
+  }
+  filters.push(`atempo=${remaining.toFixed(6)}`);
+  return filters;
+}
+
+/**
+ * Post-pitch cleanup: denoise + gate pauses + peak limit.
+ * dynaudnorm was removed — it boosted background hiss between words.
+ * @returns {string[]}
+ */
+function buildNoiseControlFilters() {
+  return [
+    "afftdn=nr=16:nf=-38:tn=0",
+    "agate=threshold=0.038:ratio=4:attack=4:release=70:makeup=1:detection=rms",
+    "alimiter=limit=0.88:attack=3:release=40",
+  ];
+}
+
+/**
+ * Pitch shift preserving duration, with denoise + gate so hiss is not amplified.
+ *
+ * @param {object} options
+ * @param {string} options.presetId
+ * @param {number} [options.pitchFine=0]
+ * @returns {string[]} Filter list for FFmpeg -af
+ */
+function buildFilterChain({ presetId, pitchFine = 0 }) {
+  const preset = getPreset(presetId);
+  const fine = clamp(Number(pitchFine) || 0, PITCH_FINE_MIN, PITCH_FINE_MAX);
+  const semitones = preset.semitones + fine;
+  const ratio = Math.pow(2, semitones / 12);
+  const newRate = Math.round(SAMPLE_RATE * ratio);
+  const tempo = 1 / ratio;
+
+  /** @type {string[]} */
+  const parts = [
+    `highpass=f=${preset.highpass}:poles=2`,
+    `asetrate=${newRate}`,
+    // ffmpeg-static ships without soxr — use default swr resampler
+    `aresample=${SAMPLE_RATE}`,
+    ...buildAtempoChain(tempo),
+  ];
+
+  if (preset.lowpass) {
+    parts.push(`lowpass=f=${preset.lowpass}:poles=2`);
+  }
+
+  // Narrow `equalizer` filters produced a persistent center-frequency tone
+  // in ffmpeg-static. Broad shelves shape the voice without that artifact.
+  parts.push(...broadToneFilters(semitones));
+  parts.push("treble=g=-0.8:f=6500");
+
+  if (preset.compress) {
+    // makeup min is 1 in FFmpeg — do not raise above unity
+    parts.push(
+      "acompressor=threshold=-20dB:ratio=1.5:attack=25:release=300:makeup=1"
+    );
+  }
+
+  parts.push(...buildNoiseControlFilters());
+
+  return parts;
+}
+
+/**
+ * Build a single -af string (for logging / tests).
+ */
+function buildFilterString(options) {
+  return buildFilterChain(options).join(",");
+}
+
+module.exports = {
+  PRESETS,
+  PITCH_FINE_MIN,
+  PITCH_FINE_MAX,
+  listPresets,
+  getPreset,
+  buildFilterChain,
+  buildFilterString,
+};

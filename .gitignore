@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# App temp & outputs
+uploads/
+outputs/
+.tmp/
+*.mp4
+*.wav
+!public/**/*.mp4
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+.env
+npm-debug.log*
