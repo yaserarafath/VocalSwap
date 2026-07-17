@@ -69,7 +69,8 @@ Go to: **http://127.0.0.1:3000**
 ### 5. Convert a video
 
 1. Choose a video file (mp4, mov, mkv, webm, avi, m4v)  
-2. Pick a voice preset (start with **Natural Male** or **Calm Neutral**)  
+2. Pick a voice preset (start with **Jalsa**, **Anish**, or **Natural Male**)
+   - Sample presets (Jalsa, Ivy, Anish, Aganya) have a **Play sample** button  
 3. Optionally adjust pitch fine-tune (−1.5 to +1.5; keep near **0** for natural results)  
 4. Click **Convert voice**  
 5. Watch upload + conversion progress, then preview and download  
@@ -82,8 +83,15 @@ Stop the server anytime with `Ctrl + C` in the terminal.
 
 ## Voice presets
 
+Sample-inspired presets include a **Play sample** button so you can hear the reference voice.
+Conversion still uses DSP pitch/tone shaping (not AI voice cloning).
+
 | Preset | Intent |
 |--------|--------|
+| Jalsa | Higher warm voice (~229 Hz sample) |
+| Ivy | Soft mid-forward female (~239 Hz sample) |
+| Anish | Deeper warm male (~130 Hz sample) |
+| Aganya | Clear bright female (~242 Hz sample) |
 | Natural Male | Most natural anonymization — subtle shift |
 | Warm Male | Slightly deeper, conversational warmth |
 | Deeper Male | Lower male tone without a monster effect |
