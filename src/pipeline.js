@@ -1,10 +1,15 @@
 const path = require("path");
 const fs = require("fs");
 const { extractAudio, remuxVideo, applyAudioFilters } = require("./audioIo");
-const { buildFilterChain, getPreset } = require("./voiceTransform");
+const {
+  buildFilterChain,
+  getPreset,
+  resolvePitchShift,
+} = require("./voiceTransform");
+const { estimateMedianF0 } = require("./pitchAnalyze");
 
 /**
- * Full pipeline: video → extract → DSP voice transform → remux.
+ * Full pipeline: video → extract → (auto pitch aim) → DSP voice transform → remux.
  *
  * @param {object} options
  * @param {string} options.videoPath
@@ -38,8 +43,20 @@ async function processVideo({
   report("extract", 8, "Extracting audio from video…");
   await extractAudio(videoPath, extractedWav);
 
-  report("transform", 28, `Applying voice preset: ${preset.label}…`);
-  const filter = buildFilterChain({ presetId, pitchFine });
+  let sourceF0 = null;
+  if (preset.targetF0) {
+    report("analyze", 20, "Measuring source pitch for closer preset match…");
+    sourceF0 = estimateMedianF0(extractedWav);
+  }
+
+  const pitch = resolvePitchShift(preset, pitchFine, sourceF0);
+  const pitchMsg =
+    pitch.mode === "auto" && sourceF0
+      ? ` (~${sourceF0.toFixed(0)}→${preset.targetF0} Hz, ${pitch.semitones.toFixed(1)} st)`
+      : "";
+
+  report("transform", 28, `Applying voice preset: ${preset.label}${pitchMsg}…`);
+  const filter = buildFilterChain({ presetId, pitchFine, sourceF0 });
   await applyAudioFilters(extractedWav, convertedWav, filter);
 
   report("remux", 82, "Merging new voice into video…");
@@ -50,6 +67,10 @@ async function processVideo({
     outputVideo,
     outputAudio: convertedWav,
     presetLabel: preset.label,
+    pitchMode: pitch.mode,
+    sourceF0: pitch.sourceF0,
+    targetF0: pitch.targetF0,
+    semitonesApplied: pitch.semitones,
   };
 }
 

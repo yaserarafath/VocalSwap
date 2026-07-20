@@ -86,6 +86,8 @@ Stop the server anytime with `Ctrl + C` in the terminal.
 Sample-inspired presets include a **Play sample** button so you can hear the reference voice.
 Conversion still uses DSP pitch/tone shaping (not AI voice cloning).
 
+For **Jalsa / Ivy / Anish / Aganya**, the app measures your source pitch and **auto-aims** toward the sample’s measured pitch (clamped for naturalness), then applies stronger sample-matched tone shaping.
+
 | Preset | Intent |
 |--------|--------|
 | Jalsa | Higher warm voice (~229 Hz sample) |
